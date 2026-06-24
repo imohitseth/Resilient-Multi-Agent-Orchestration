@@ -1,0 +1,9 @@
+crewai>=0.60.0
+pytz
+python-dotenv
+pydantic
+langchain-core
+google-auth
+google-auth-oauthlib
+google-auth-httplib2
+google-api-python-client

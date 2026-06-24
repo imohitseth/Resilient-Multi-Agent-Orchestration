@@ -1,0 +1,127 @@
+{
+  "date": "2026-06-24",
+  "participants": {
+    "Alice": {
+      "location": "New York, USA",
+      "timezone": "America/New_York",
+      "working_hours": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "busy_slots": [
+        {
+          "start": "2026-06-24T10:00:00",
+          "end": "2026-06-24T11:00:00",
+          "priority": "high",
+          "description": "Client Sync"
+        },
+        {
+          "start": "2026-06-24T12:00:00",
+          "end": "2026-06-24T13:00:00",
+          "priority": "low",
+          "description": "Lunch Break"
+        },
+        {
+          "start": "2026-06-24T15:00:00",
+          "end": "2026-06-24T16:00:00",
+          "priority": "high",
+          "description": "Team Retrospective"
+        }
+      ]
+    },
+    "Bob": {
+      "location": "London, UK",
+      "timezone": "Europe/London",
+      "working_hours": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "busy_slots": [
+        {
+          "start": "2026-06-24T09:30:00",
+          "end": "2026-06-24T10:30:00",
+          "priority": "high",
+          "description": "Standup"
+        },
+        {
+          "start": "2026-06-24T13:00:00",
+          "end": "2026-06-24T14:00:00",
+          "priority": "low",
+          "description": "Focus block"
+        },
+        {
+          "start": "2026-06-24T16:00:00",
+          "end": "2026-06-24T17:00:00",
+          "priority": "high",
+          "description": "Weekly Planning"
+        }
+      ]
+    },
+    "Charlie": {
+      "location": "Tokyo, Japan",
+      "timezone": "Asia/Tokyo",
+      "working_hours": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "busy_slots": [
+        {
+          "start": "2026-06-24T10:00:00",
+          "end": "2026-06-24T11:00:00",
+          "priority": "high",
+          "description": "Daily Update"
+        },
+        {
+          "start": "2026-06-24T14:00:00",
+          "end": "2026-06-24T15:30:00",
+          "priority": "low",
+          "description": "Code Review (Internal)"
+        }
+      ]
+    },
+    "David": {
+      "location": "Sydney, Australia",
+      "timezone": "Australia/Sydney",
+      "working_hours": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "busy_slots": [
+        {
+          "start": "2026-06-24T11:00:00",
+          "end": "2026-06-24T12:00:00",
+          "priority": "high",
+          "description": "Design Review"
+        },
+        {
+          "start": "2026-06-24T15:00:00",
+          "end": "2026-06-24T16:00:00",
+          "priority": "low",
+          "description": "Admin Tasks"
+        }
+      ]
+    },
+    "Eve": {
+      "location": "Bangalore, India",
+      "timezone": "Asia/Kolkata",
+      "working_hours": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "busy_slots": [
+        {
+          "start": "2026-06-24T11:30:00",
+          "end": "2026-06-24T12:30:00",
+          "priority": "high",
+          "description": "Client Demo"
+        },
+        {
+          "start": "2026-06-24T16:00:00",
+          "end": "2026-06-24T17:10:00",
+          "priority": "high",
+          "description": "Status Check-in"
+        }
+      ]
+    }
+  }
+}
