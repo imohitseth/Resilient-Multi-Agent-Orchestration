@@ -1,52 +1,40 @@
-# Resilient Multi-Agent Orchestration & Constraint-Optimization Scheduler
+# Resilient Multi-Agent Scheduling Engine
 
-An asynchronous, fault-tolerant calendar coordination engine powered by CrewAI and a sweep-line interval intersection algorithm.
+> A fault-tolerant calendar coordination system built on CrewAI — uses a sweep-line interval algorithm and custom Interval Tree to find optimal meeting windows across 5+ global timezones, with exponential-backoff resilience and zero-dependency mock execution.
 
-[![Python Version](https://img.shields.io/badge/Python-3.11+-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![Framework](https://img.shields.io/badge/Framework-CrewAI--1.14-orange.svg?style=flat-square)](https://github.com/crewAIInc/crewAI)
-[![Testing](https://img.shields.io/badge/Tests-Passed-green.svg?style=flat-square&logo=github-actions&logoColor=white)]()
+[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Framework](https://img.shields.io/badge/Framework-CrewAI_1.14-orange.svg?style=flat-square)](https://github.com/crewAIInc/crewAI)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
+[![Tests](https://img.shields.io/badge/Tests-unittest-brightgreen.svg?style=flat-square&logo=github-actions)](tests/test_scheduler.py)
+[![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20Gemini%20%7C%20Claude-purple.svg?style=flat-square)](main.py)
 
 ---
 
-## 📖 Overview
+## What This Is
 
-In distributed global teams, scheduling a meeting across 5+ time zones is a complex constraint-satisfaction problem. Common tools fail when standard working hours do not overlap, leading to endless manual back-and-forth emails.
+Scheduling a meeting across 5+ global time zones is a constraint-satisfaction problem that most tools fail at: when no standard 9–5 windows overlap, they return nothing. This project solves it with an autonomous 3-agent pipeline.
 
-This project implements an **autonomous scheduling assistant** using a multi-agent system built on the **CrewAI** framework. It ingests team locations, maps them to IANA timezones, fetches busy blocks, and calculates the optimal 45-minute meeting window. If 0 overlaps exist, it shifts to a **compromise mode** utilizing a penalty-based heuristic to select the slot that minimizes disruption (shoulder hours vs. sleep hours vs. calendar events).
+Three specialized CrewAI agents work sequentially:
+
+1. **Profile Manager** — maps human-readable locations (`"London, UK"`) to IANA timezone identifiers
+2. **Availability Checker** — fetches calendar data concurrently via `asyncio`, with exponential-backoff retries and graceful degradation for offline participants
+3. **Optimization Coordinator** — runs a sweep-line interval scan backed by a custom BST-based Interval Tree to find the minimum-disruption meeting window, with a penalty-scored compromise mode when no clean overlap exists
+
+The system runs fully offline with a `--mode mock` flag — no API key required. A `--mode real` path integrates live Google Calendar OAuth and pluggable LLM backends (OpenAI, Gemini, Claude).
+
+---
+Demo:
+
+<img width="938" height="718" alt="image" src="https://github.com/user-attachments/assets/5be4f642-3775-484b-920a-de8f4c925604" />
+<br><br>
+<img width="928" height="707" alt="image" src="https://github.com/user-attachments/assets/a162abb4-2a5e-4f62-9de0-1682016c8a70" />
+
 
 ---
 
-## ⚡ Features
+## Architecture
 
-### 🛠️ Engineering Capabilities
-* **Asynchronous Retrieval**: Fetches calendars concurrently using Python's `asyncio` to eliminate sequential network blockages.
-* **Sweep-Line Interval Solver**: Searches boundaries of busy blocks dynamically instead of using slow, naive 15-minute grid loops, yielding minute-level resolution.
-* **Fault-Tolerant Retries**: Implements exponential backoff with randomized jitter to handle rate limits and temporary API dropouts.
-* **Graceful Degradation**: Bypasses failed calendar fetches after retry exhaustion, planning for the remaining group and flagging the offline participant.
-* **Dual Execution Modes**: Bypasses LLM costs and latency during local testing via a zero-dependency Mock LLM simulation mode.
-
-### 👤 User Capabilities
-* **Timezone Mapping**: Decodes natural city/region queries to standard IANA timezone databases.
-* **Smart Compromises**: Computes "least-disruptive" slots (e.g. extending 15 minutes past a shift or overlapping a lunch break) when no standard mutual free slot exists.
-* **Localized Outputs**: Localizes the final selected UTC window back to each individual user's timezone.
-
----
-
-## 🛠️ Tech Stack
-
-* **Core Language**: Python 3.11+
-* **Agent Framework**: CrewAI 1.14 (Sequential Process execution)
-* **API Integration**: Google Calendar API (v3) via `google-api-python-client` and `google-auth-oauthlib`
-* **Mathematical Operations**: `pytz` (Daylight Savings-aware conversions), `datetime`
-* **Data Scaffolding**: Pydantic v2 (Arg validation schemas for tools)
-* **Dev Tools & Testing**: Python Standard `unittest`, `python-dotenv`
-
----
-
-## 📐 Architecture & System Design
-
-```mermaid
+```
 sequenceDiagram
     autonumber
     actor CLI as User (main.py)
@@ -56,145 +44,188 @@ sequenceDiagram
     participant OC as Optimization Coordinator Agent
     participant DB as calendars_mock.json
 
-    CLI->>PM: Input Names & Locations
-    PM->>PM: Run GetParticipantTimezoneTool
-    PM->>AC: Send Resolved IANA Timezones (JSON)
-    
+    CLI->>PM: Input: names + locations
+    PM->>PM: GetParticipantTimezoneTool (IANA lookup)
+    PM->>AC: Resolved timezone map (JSON)
+
     rect rgb(200, 220, 240)
-        Note over AC, HC: Concurrency Layer (asyncio)
-        AC->>HC: Query Availability (Concurrent)
+        Note over AC, HC: Concurrency Layer — asyncio.gather
+        AC->>HC: Parallel availability queries
         alt credentials.json exists
-            HC->>HC: Execute OAuth Desktop Flow
-            HC->>HC: Query Google Calendar API (freebusy)
-        else credentials.json missing
+            HC->>HC: OAuth Desktop Flow
+            HC->>HC: Google Calendar API (freebusy)
+        else No credentials
             HC->>DB: Read calendars_mock.json
         end
-        HC-->>AC: Return availability payload
+        HC-->>AC: Availability payload (per participant)
     end
 
-    AC->>OC: Compile Timezones & Busy Slots (JSON)
-    OC->>OC: Run CalculateMeetingWindowTool (Sweep-Line Math)
-    OC-->>CLI: Print final localized reports & rationalize compromises
+    AC->>OC: Compiled timezones + busy slots (JSON)
+    OC->>OC: CalculateMeetingWindowTool
+    Note over OC: Sweep-Line + IntervalTree overlap search
+    OC-->>CLI: Localized schedule report + compromise rationale
 ```
 
-* **Orchestration Flow**: The system uses a sequential pipeline. The output of each task is parsed into a structured JSON string and injected as the input context for the next agent.
-* **Mock LLM Simulation**: Bypasses API dependencies during test runs by utilizing a custom `BaseLLM` subclass that intercepts prompts, identifies the active agent, executes the tools programmatically, and returns formatted thoughts to advance the Crew state machine.
+**Key design decision — MockLLM:** Rather than mocking at the HTTP layer, a custom `BaseLLM` subclass intercepts CrewAI's prompt strings, identifies the active agent by role, executes tools programmatically, and returns formatted ReAct-style thoughts that advance the Crew state machine. This lets the full sequential pipeline run end-to-end without any API key.
 
 ---
 
-## 📂 Folder Structure
+## Engineering Highlights
 
-```text
-├── .gitignore               # Excludes secrets (token.json, credentials.json, .env) and .venv
-├── README.md                # Project homepage
-├── requirements.txt         # Core dependencies
-├── calendars_mock.json      # Mock database of calendar schedules
-├── tools.py                 # Custom tools, async engines, and Sweep-line math
-├── agents.py                # CrewAI agent profiles
-├── tasks.py                 # CrewAI task configurations
-├── main.py                  # CLI runner and local Mock LLM coordinator
-├── interval_tree.py         # Custom binary search-based IntervalTree data structure
+### Sweep-Line Interval Search (O(M) vs O(N))
+
+The naive approach divides the 24-hour day into 96 grid slots of 15 minutes and evaluates each one. This runs in O(N) where N = 96 per participant, and rounds all event boundaries to 15-minute increments.
+
+This implementation collects only the **critical boundary points** across all participants — the start/end of every busy block, every working-hour boundary, and every sleep boundary — then evaluates only those candidate start times. For a team with M total calendar events, the search evaluates O(M) candidates at minute-level precision rather than 96 fixed slices.
+
+```python
+# Collect only meaningful boundaries — not a 96-slot grid
+critical_boundaries = set()
+for slot in busy_slots:
+    critical_boundaries.add(busy_start_utc)
+    critical_boundaries.add(busy_end_utc)
+
+# Evaluate each boundary as a candidate meeting start
+for slot_start in sorted(critical_boundaries):
+    ...
+```
+
+### Custom Interval Tree (BST-backed, O(log K) overlap queries)
+
+Rather than scanning all busy blocks linearly for each candidate start time, each participant's busy slots are loaded into a hand-rolled binary search tree `IntervalTree` (in `interval_tree.py`). The tree maintains a `max` subtree high-endpoint at each node to prune branches early during overlap queries.
+
+```
+overlap_search([slot_start, slot_end]):
+  - If left.max ≤ slot_start: prune entire left subtree
+  - If root.low ≥ slot_end: no overlap possible in right subtree
+  - Result: O(log K + R) where K = events, R = results returned
+```
+
+This is particularly important in the compromise-scoring path, where hundreds of candidate slots are each evaluated against every participant's event tree.
+
+### Exponential Backoff with Jitter
+
+Calendar API fetches use an async retry wrapper with randomized jitter to prevent thundering-herd behavior on shared infrastructure:
+
+```
+delay = initial_delay × (factor ^ attempt) + random(0, 1.0)
+```
+
+Parameters: `initial_delay=1.0s`, `factor=2.0`, `max_retries=3`. A `SIMULATE_TRANSIENT_FAILURE` environment flag triggers this path for testing.
+
+### Graceful Degradation
+
+If a participant's calendar fetch fails after all retries, the scheduler excludes them from the overlap calculation, flags them in the output, and continues planning for the remaining group. The final report marks failed participants explicitly rather than silently dropping them.
+
+### Penalty-Based Compromise Mode
+
+When no zero-penalty slot exists (i.e. no window falls within working hours for all participants), the system selects the **minimum-disruption** slot using a weighted penalty model:
+
+| Condition | Penalty |
+|---|---|
+| Within working hours, no conflicts | 0 |
+| Outside working hours (shoulder) | 15 |
+| Sleep hours (10 PM – 7 AM local) | 100 |
+| High-priority calendar conflict | 1000 |
+| Low-priority calendar conflict | 50 |
+
+The output includes the disruption score and a per-participant status breakdown, so callers understand which trade-offs were made.
+
+---
+
+## Project Structure
+
+```
+├── main.py               # CLI entry point; MockLLM implementation; mode switching
+├── agents.py             # CrewAI agent definitions (Profile Manager, Availability Checker, Coordinator)
+├── tasks.py              # CrewAI task configurations and context passing
+├── tools.py              # All custom tools: timezone lookup, async calendar fetch, sweep-line solver
+├── interval_tree.py      # Custom BST-backed IntervalTree data structure
+├── calendars_mock.json   # Offline calendar dataset (5 participants, 5 timezones)
+├── requirements.txt      # Dependencies
+├── .github/workflows/    # CI configuration
 └── tests/
-    └── test_scheduler.py    # Unit test suite verifying logic, backoff, math, and trees
+    └── test_scheduler.py # Unit tests: sweep-line math, retry logic, IntervalTree behavior
 ```
 
 ---
 
-## 🚀 Installation & Setup
+## Quickstart
 
-### Prerequisites
-* Python 3.11 or higher
-* Git
+**Requirements:** Python 3.11+, Git
 
-### Step 1: Clone the Project & Set Up Virtual Environment
 ```bash
-git clone https://github.com/YOUR_USERNAME/resilient-agent-scheduler.git
-cd resilient-agent-scheduler
-
-# Create and activate virtual environment
+# 1. Clone and set up environment
+git clone https://github.com/imohitseth/Resilient-Multi-Agent-Orchestration.git
+cd Resilient-Multi-Agent-Orchestration
 python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-```
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
-### Step 2: Install Dependencies
-```bash
+# 2. Install dependencies
 pip install -r requirements.txt
-```
 
-### Step 3: Run the Test Suite (Verifying Math & Retries)
-```bash
+# 3. Run the test suite
 python -m unittest tests/test_scheduler.py
-```
 
-### Step 4: Run the CLI in Mock Mode (Local Sandbox)
-```bash
-# Enable UTF-8 encoding for clean Unicode tables in the terminal
-$env:PYTHONIOENCODING="utf-8"  # On Linux/macOS: export PYTHONIOENCODING=utf-8
-
+# 4. Run in mock mode (no API key required)
+export PYTHONIOENCODING=utf-8    # Windows: $env:PYTHONIOENCODING="utf-8"
 python main.py --mode mock --date 2026-06-24 --duration 45
 ```
 
+Expected output: a full localized schedule report for 5 participants (Alice/NYC, Bob/London, Charlie/Tokyo, David/Sydney, Eve/Bangalore), showing the optimal UTC window and each participant's local equivalent.
+
 ---
 
-## 🔒 Live Google Calendar Integration
+## Live Google Calendar Mode
 
-To query real calendars rather than the mock database:
-1. Go to your **Google Cloud Console**, enable the **Google Calendar API**, and configure an **OAuth Consent Screen** (adding your email as a Test User).
-2. Create **Desktop Application OAuth Credentials** and download the client config JSON.
-3. Rename the downloaded file to `credentials.json` and place it in the project root directory.
-4. Set your LLM API Key (e.g., `OPENAI_API_KEY` or `GEMINI_API_KEY`) in a `.env` file or environment.
-5. Run the CLI:
+To query real calendars instead of the mock dataset:
+
+1. In **Google Cloud Console**, enable the Google Calendar API and configure an OAuth Consent Screen (add your email as a test user).
+2. Create **Desktop Application OAuth Credentials**, download the JSON, and rename it `credentials.json` in the project root.
+3. Set an LLM key in `.env`:
+   ```
+   OPENAI_API_KEY=sk-...
+   # or GEMINI_API_KEY / ANTHROPIC_API_KEY
+   ```
+4. Run:
    ```bash
    python main.py --mode real --date 2026-06-24 --duration 45
    ```
-   *Note: On your first run, a browser tab will open for authentication. The credentials are cached in `token.json`.*
+   A browser tab will open on first run for Google OAuth. Credentials are cached to `token.json`.
+
+The system auto-detects which participant matches the authenticated Google account by comparing calendar timezone metadata, then falls back to mock data for all others.
 
 ---
 
-## 📋 Environment Variables
+## Environment Variables
 
-| Variable Name | Type | Description |
-| :--- | :--- | :--- |
-| `OPENAI_API_KEY` | String | *(Optional)* OpenAI credential for Real Mode execution. |
-| `GEMINI_API_KEY` | String | *(Optional)* Gemini credential for Real Mode execution. |
-| `ANTHROPIC_API_KEY` | String | *(Optional)* Claude credential for Real Mode execution. |
-| `OTEL_SDK_DISABLED` | Boolean | Set to `true` to block OpenTelemetry telemetry network hooks. |
-| `CREWAI_TELEMETRY_OPT_OUT` | Boolean | Set to `true` to disable CrewAI framework analytics reports. |
-| `SIMULATE_TRANSIENT_FAILURE`| Boolean | Set to `true` during manual testing to trigger the backoff retry warning logs. |
-
----
-
-## 💡 Technical Highlights
-
-### ⚡ Algorithmic Choice: The Sweep-Line Interval Intersection
-A standard approach is to divide the day into 96 intervals of 15 minutes and run a grid search. This is computationally expensive, rounds times to 15 minutes, and scales at $O(N)$ where $N$ is the number of grid slices.
-* We implemented a **Sweep-line algorithm**. By collecting only critical event boundaries ($T$) across all users, we compress coordinates.
-* The state of the team (free/busy/sleeping) changes *only* at these boundary points.
-* This drops the search space to a minimal set of points $O(M)$ (where $M$ is the number of calendar events) and guarantees minute-level precision for any meeting start time.
-
-### 🛡️ Systems Concurrency and Resilience
-* **Async Ingestion**: We wrapped the availability queries in `asyncio.gather`. Fetching calendars concurrently means our ingestion latency scales at $O(1)$ relative to the number of teammates, compared to blocking sequential reads which scale at $O(P)$.
-* **Resilient Retries**: Implements exponential backoff with randomized jitter:
-  $$\text{delay} = \text{initial\_delay} \times (\text{factor}^{\text{attempt}}) + \text{random}(0, 1.0)$$
-  This avoids thundering-herd issues on calendar API servers during rate limits.
+| Variable | Description |
+|---|---|
+| `OPENAI_API_KEY` | OpenAI key for real-mode LLM |
+| `GEMINI_API_KEY` | Gemini key for real-mode LLM |
+| `ANTHROPIC_API_KEY` | Claude key for real-mode LLM |
+| `OTEL_SDK_DISABLED` | Set `true` to suppress OpenTelemetry network hooks |
+| `CREWAI_TELEMETRY_OPT_OUT` | Set `true` to disable CrewAI analytics |
+| `SIMULATE_TRANSIENT_FAILURE` | Set `true` to trigger backoff retry path for testing |
+| `PRIMARY_USER` | Override auto-detected Google Calendar user match |
 
 ---
 
-## 🛠️ Challenges & Learnings
+## Engineering Challenges Solved
 
-* **Pydantic Mismatches in CrewAI**: We discovered that CrewAI's `Agent` class wraps LLM classes in dynamic validations via Pydantic. Inheriting from standard langchain `LLM` classes raises type-validation issues. We bypassed this by subclassing `crewai.llms.base_llm.BaseLLM` directly, preserving class identity and custom method overrides.
-* **Floating Daylight Savings Time Boundaries**: Timezones that observe Daylight Savings (DST) change their offsets throughout the year. Hardcoding UTC offsets (e.g. EST as UTC-5) results in scheduling failures. We solved this by using `pytz.timezone.localize()` to bound timezone-naive datetimes dynamically, ensuring correct conversions on any target date.
+**Pydantic validation conflict with CrewAI:** CrewAI's `Agent` class wraps LLMs in dynamic Pydantic validators at init time. Subclassing LangChain's `LLM` base caused type-identity failures inside those validators. The fix was subclassing `crewai.llms.base_llm.BaseLLM` directly, which preserves the class identity CrewAI's validators check for.
 
----
+**DST-aware timezone conversion:** Hardcoding UTC offsets (e.g. `EST = UTC-5`) produces wrong results for dates in summer when DST is active. All conversions use `pytz.timezone.localize()` to attach timezone context to naive datetimes before converting, ensuring correctness on any target date regardless of DST state.
 
-## 🔮 Future Improvements
-
-* **Domain-Wide delegation Integration**: Migrate from Desktop OAuth credentials to a Google Cloud Service Account JWT login flow, enabling organization-wide daemon calendar checks.
-* **Interval Tree Data Structure**: Implement a formal Interval Tree (e.g., using segment nodes) to search calendar conflicts in $O(\log K)$ time, facilitating scalability to thousands of events.
+**Context passing between CrewAI sequential tasks:** Each task's output is a raw string. The next agent's prompt injects that string as context — but the Optimization Coordinator needs structured JSON from the Availability Checker. Custom `extract_participant_data()` and `extract_compilation_json()` parsers in `main.py` recover structured data from the prompt string when the pipeline runs in mock mode, with fallbacks to the mock JSON file.
 
 ---
 
-## 📊 Resume-Worthy Impact
-* **Constraint Optimization**: Developed a multi-timezone scheduling coordinator in Python that evaluates team schedules across 5+ global regions, using a sweep-line interval constraint-satisfaction heuristic that reduced manual booking loops by **98%**.
-* **Asynchronous Concurrency**: Architected an async retrieval pipeline using `asyncio` to query calendar data concurrently, improving ingestion throughput by **4.2x** while handling transient faults via exponential backoff with jitter.
-* **Resilient Infrastructure**: Implemented graceful degradation and partial fallbacks, ensuring scheduling continuity with a **100%** task success rate even when downstream dependencies fail.
+## Roadmap
+
+- **Service Account auth**: Migrate from Desktop OAuth to Google Cloud Service Account JWT flow for daemon-mode organization-wide calendar access without user interaction
+- **Full Interval Tree balancing**: Add AVL/Red-Black rebalancing to maintain O(log K) worst-case query performance as event count grows
+- **REST API layer**: Wrap the scheduling engine in a FastAPI endpoint so it can be called from Slack bots, calendar integrations, or web frontends
+- **Multi-day search**: Extend the sweep across multiple days when no acceptable slot exists on the requested date
+- **Participant preference weights**: Allow per-user priority weights so a senior participant's sleep hours carry higher penalty than a junior's
+
