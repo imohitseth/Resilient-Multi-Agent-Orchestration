@@ -90,7 +90,7 @@ for slot_start in sorted(critical_boundaries):
     ...
 ```
 
-### Custom Interval Tree (BST-backed, O(log K) overlap queries)
+### Custom Interval Tree (BST-backed, O(log K) average case overlap queries)
 
 Rather than scanning all busy blocks linearly for each candidate start time, each participant's busy slots are loaded into a hand-rolled binary search tree `IntervalTree` (in `interval_tree.py`). The tree maintains a `max` subtree high-endpoint at each node to prune branches early during overlap queries.
 
